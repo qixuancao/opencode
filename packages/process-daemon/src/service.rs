@@ -3088,6 +3088,23 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_keeps_blank_rows_after_scrollback() {
+        for trailing in ["\r\n", "\r\n\r\n"] {
+            let input = format!("one\r\ntwo\r\nthree\r\nfour{trailing}");
+            let mut source = rows_terminal(10, 3, &input);
+            let checkpoint = format_terminal(&source, Format::Vt).unwrap();
+            let mut restored = rows_terminal(10, 3, &checkpoint);
+
+            source.vt_write(b"next");
+            restored.vt_write(b"next");
+            assert_eq!(
+                format_terminal(&restored, Format::Plain).unwrap(),
+                format_terminal(&source, Format::Plain).unwrap(),
+            );
+        }
+    }
+
+    #[test]
     fn checkpoint_does_not_leave_zsh_partial_line_marker() {
         let options = TerminalOptions {
             cols: 80,

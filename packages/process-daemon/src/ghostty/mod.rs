@@ -43,17 +43,9 @@ impl Terminal {
             "terminal dimensions must be positive"
         );
         let mut raw = ptr::null_mut();
-        // SAFETY: options match the pinned C header; NULL selects Ghostty's allocator.
+        // SAFETY: dimensions are positive, and NULL selects Ghostty's allocator.
         check(unsafe {
-            ffi::ghostty_terminal_new(
-                ptr::null(),
-                &mut raw,
-                ffi::GhosttyTerminalOptions {
-                    cols: options.cols,
-                    rows: options.rows,
-                    max_scrollback: options.max_scrollback,
-                },
-            )
+            ffi::ghostty_terminal_new(ptr::null(), &mut raw, options.cols, options.rows)
         })?;
         let terminal = Self {
             raw: NonNull::new(raw).context("Ghostty returned a null terminal")?,
@@ -61,9 +53,15 @@ impl Terminal {
             _actor: PhantomData,
         };
 
-        // SAFETY: userdata is an Rc-derived shared pointer retained until after terminal_free.
+        // SAFETY: Ghostty reads the size_t limit during this call. The userdata is an
+        // Rc-derived shared pointer retained until after terminal_free.
         // These callbacks only copy responses/mark a title change; they never reenter Ghostty.
         unsafe {
+            check(ffi::ghostty_terminal_set(
+                raw,
+                ffi::GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
+                ptr::from_ref::<usize>(&options.max_scrollback).cast(),
+            ))?;
             check(ffi::ghostty_terminal_set(
                 raw,
                 ffi::GHOSTTY_TERMINAL_OPT_USERDATA,
@@ -344,7 +342,8 @@ impl<'a> Formatter<'a> {
                 Format::Vt => ffi::GHOSTTY_FORMATTER_FORMAT_VT,
             },
             unwrap: false,
-            trim: true,
+            // Replaying a VT checkpoint must scroll through the final blank rows.
+            trim: format != Format::Vt,
             extra: ffi::GhosttyFormatterTerminalExtra {
                 size: size_of::<ffi::GhosttyFormatterTerminalExtra>(),
                 palette: false,
